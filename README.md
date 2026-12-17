@@ -1,108 +1,49 @@
-# Parallel Graph
+# parallel_graph
 
-#### Contributor: Dumitrascu Filip-Teodor
+A generic thread pool in C with POSIX threads, used to traverse a graph in parallel and add up
+the values stored in its nodes, next to a serial version of the same traversal.
 
-## Objectives
+> The graph code (`os_graph.c`), the list header (`os_list.h`) and the serial traversal
+> (`serial.c`) were provided as starter code; the thread pool (`os_threadpool.c`) and the parallel
+> traversal (`parallel.c`) are my implementation.
 
-- Learn how to design and implement parallel programs
-- Gain skills in using synchronization primitives for parallel programs
-- Get a better understanding of the POSIX threading and synchronization API
-- Gain insight on the differences between serial and parallel programs
+## The thread pool
 
-## Statement
+- **Task queue:** a list of tasks, each a function pointer and its argument, protected by a mutex.
+- **Workers:** a fixed number of threads (4) take tasks from the queue and run them.
+- **No busy waiting:** an idle worker sleeps on a condition variable and is woken with
+  `pthread_cond_signal` when a task is enqueued.
+- **Shutdown:** `wait_for_completion` wakes every worker with `pthread_cond_broadcast` once the
+  queue is empty, then joins all the threads.
 
-Implement a generic thread pool, then use it to traverse a graph and compute the sum of the elements contained by the nodes.
-A serial implementation of the graph traversal and with most of the data structures needed to implement the thread pool are provided.
-Thread pool routines and graph traversal are implemented.
+## The parallel traversal
 
-## Support Code
+- Each node starts as `NOT_VISITED`. Processing a node is a task: it adds the node's value to the
+  sum, marks it `DONE`, and enqueues a new task for every neighbour that is still `NOT_VISITED`.
+- A node is marked `PROCESSING` when its task is enqueued, so no node is counted twice even when
+  several threads reach it at the same time.
+- The sum and the node states are protected by one mutex.
 
-The support code consists of the directories:
+## Input format
 
-- `src/` is the skeleton parallel graph implementation.
-
-- `utils/` utility files (used for debugging & logging)
-
-- `tests/` are tests used to validate (and grade) the assignment.
-
-## Implementation
-
-### Thread Pool Description
-
-A thread pool contains a given number of active threads that simply wait to be given specific tasks.
-The threads are created when the thread pool is created.
-Each thread continuously polls the task queue for available tasks.
-Once tasks are put in the task queue, the threads poll tasks, and start running them.
-A thread pool creates **N** threads upon its creation and does not destroy (join) them throughout its lifetime.
-That way, the penalty of creating and destroying threads ad-hoc is avoided.
-
-- `enqueue_task()`: Enqueue task to the shared task queue.
-  Use synchronization.
-- `dequeue_task()`: Dequeue task from the shared task queue.
-  Use synchronization.
-- `wait_for_completion()`: Wait for all worker threads.
-  Use synchronization.
-- `create_threadpool()`: Create a new thread pool.
-- `destroy_threadpool()`: Destroy a thread pool.
-  Assume all threads have been joined.
-
-Notice that the thread pool is completely independent of any given application.
-Any function can be registered in the task queue.
-
-Since the threads are polling the task queue indefinitely, you need to define a condition for them to stop once the graph has been traversed completely.
-That is, the condition used by the `wait_for_completion()` function.
-The recommended way is to note when no threads have any more work to do.
-Since no thread is doing any work, no other task will be created.
-
-### Graph Traversal
-
-A serial implementation for this algorithm is provided in `src/serial.c`.
-To make use of the thread pool, you will need to create tasks that will be put in the task queue.
-A task consists of 2 steps:
-
-1. Add the current node value to the overall sum.
-1. Create tasks and add them to the task queue for the neighbouring nodes.
-
-### Synchronization
-
-For synchronization thear are used mutexes, semaphores, spinlocks, condition variables - anything that grinds your gear.
-However, there are no hacks such as `sleep()`, `printf()` synchronization or adding superfluous computation.
-
-### Input Files
-
-Reading the graphs from the input files is being taken care of the functions implemented in `src/os_graph.c`.
-A graph is represented in input files as follows:
-
-- First line contains 2 integers `N` and `M`: `N` - number of nodes, `M` - numbed or edges
-- Second line contains `N` integer numbers - the values of the nodes.
-- The next `M` lines contain each 2 integers that represent the source and the destination of an edge.
-
-### Data Structures
-
-#### Graph
-
-A graph is represented internally by the `os_graph_t` structure (see `src/os_graph.h`).
-
-#### List
-
-A list is represented internally by the `os_queue_t` structure (see `src/os_list.h`).
-This list is used to implement the task queue.
-
-#### Thread Pool
-
-A thread pool is represented internally by the `os_threadpool_t` structure (see `src/os_threadpool.h`).
-The thread pool contains information about the task queue and the threads.
-
-## Operations
-
-### Building
-
-To build both the serial and the parallel versions, run `make` in the `src/` directory:
-
-```console
-student@so:~/.../content/assignments/parallel-graph$ cd src/
-
-student@so:~/.../assignments/parallel-graph/src$ make
+```
+<number of nodes> <number of edges>
+<value of node 0> <value of node 1> ...
+<source> <destination>      (one line per edge)
 ```
 
-That will create the `serial` and `parallel` binaries.
+## Build and run
+
+```bash
+cd src
+make
+./serial graph.in
+./parallel graph.in
+```
+
+Building needs a `log` utility (`log/log.h`) from the starter code, which is not included in this repository.
+
+## Possible improvements
+
+- One mutex guards the whole task, so the workers mostly take turns; a lock per node, or atomic
+  updates of the sum and of the node states, would let them really work in parallel.
